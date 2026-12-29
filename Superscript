@@ -1,0 +1,353 @@
+loadstring([[
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+
+local CFG = {
+    FlySpeed = 80,
+    MinSpeed = 1,
+    MaxSpeed = 2000,
+    DefaultSpeed = 80,
+}
+
+local flyEnabled = false
+local noclipEnabled = false
+local flySpeed = CFG.DefaultSpeed
+local flyBV, flyBG, flyGyro = nil, nil, nil
+local flyKeys = { W = false, A = false, S = false, D = false, Up = false, Down = false }
+local noclipParts = {}
+
+-- ====================== NOCLIP ======================
+local function applyNoclip()
+    local char = LP.Character
+    if not char then return end
+    noclipParts = {}
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            noclipParts[p] = { CanCollide = p.CanCollide }
+            pcall(function() p.CanCollide = false end)
+        end
+    end
+end
+
+local function removeNoclip()
+    for p, data in pairs(noclipParts) do
+        if p and p.Parent then
+            pcall(function() p.CanCollide = data.CanCollide end)
+        end
+    end
+    noclipParts = {}
+end
+
+local function setNoclip(state)
+    noclipEnabled = state
+    if state then applyNoclip() else removeNoclip() end
+end
+
+-- ====================== FLY ======================
+local function createFlyParts()
+    local char = LP.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+
+    flyBV = Instance.new("BodyVelocity")
+    flyBV.Name = "gorilla_fly_bv"
+    flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    flyBV.Velocity = Vector3.zero
+    flyBV.Parent = root
+
+    flyGyro = Instance.new("BodyGyro")
+    flyGyro.Name = "gorilla_fly_gyro"
+    flyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    flyGyro.P = 1e4
+    flyGyro.D = 1e2
+    flyGyro.CFrame = root.CFrame
+    flyGyro.Parent = root
+
+    if hum then
+        hum.PlatformStand = true
+    end
+end
+
+local function destroyFlyParts()
+    if flyBV and flyBV.Parent then flyBV:Destroy() end
+    if flyGyro and flyGyro.Parent then flyGyro:Destroy() end
+    flyBV, flyGyro = nil, nil
+    local char = LP.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.PlatformStand = false end
+    end
+end
+
+local function setFly(state)
+    flyEnabled = state
+    if state then createFlyParts() else destroyFlyParts() end
+end
+
+-- ====================== FLY UPDATE ======================
+local function updateFly()
+    if not flyEnabled then return end
+    local char = LP.Character
+    if not char then return end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    if not flyBV or not flyBV.Parent then createFlyParts() end
+
+    local camera = workspace.CurrentCamera
+    local move = Vector3.zero
+
+    if flyKeys.W then move = move + camera.CFrame.LookVector end
+    if flyKeys.S then move = move - camera.CFrame.LookVector end
+    if flyKeys.A then move = move - camera.CFrame.RightVector end
+    if flyKeys.D then move = move + camera.CFrame.RightVector end
+    if flyKeys.Up then move = move + Vector3.new(0, 1, 0) end
+    if flyKeys.Down then move = move - Vector3.new(0, 1, 0) end
+
+    if move.Magnitude > 0 then
+        move = move.Unit * flySpeed
+    else
+        move = Vector3.zero
+    end
+
+    if flyBV then flyBV.Velocity = move end
+    if flyGyro then flyGyro.CFrame = camera.CFrame end
+
+    -- удерживаем на месте, если не летим
+    root.Velocity = move
+end
+
+UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.W then flyKeys.W = true end
+    if input.KeyCode == Enum.KeyCode.S then flyKeys.S = true end
+    if input.KeyCode == Enum.KeyCode.A then flyKeys.A = true end
+    if input.KeyCode == Enum.KeyCode.D then flyKeys.D = true end
+    if input.KeyCode == Enum.KeyCode.Space then flyKeys.Up = true end
+    if input.KeyCode == Enum.KeyCode.LeftShift then flyKeys.Down = true end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.W then flyKeys.W = false end
+    if input.KeyCode == Enum.KeyCode.S then flyKeys.S = false end
+    if input.KeyCode == Enum.KeyCode.A then flyKeys.A = false end
+    if input.KeyCode == Enum.KeyCode.D then flyKeys.D = false end
+    if input.KeyCode == Enum.KeyCode.Space then flyKeys.Up = false end
+    if input.KeyCode == Enum.KeyCode.LeftShift then flyKeys.Down = false end
+end)
+
+-- ====================== PERIODIC ======================
+RunService.Heartbeat:Connect(function()
+    if noclipEnabled then applyNoclip() end
+    if flyEnabled then updateFly() end
+end)
+
+LP.CharacterAdded:Connect(function(char)
+    task.wait(0.4)
+    if noclipEnabled then applyNoclip() end
+    if flyEnabled then createFlyParts() end
+end)
+
+-- ====================== GUI ======================
+local gui = Instance.new("ScreenGui")
+gui.Name = "gorilla_move_gui"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = LP:WaitForChild("PlayerGui")
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 220, 0, 230)
+main.Position = UDim2.new(0, 20, 0.5, -115)
+main.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
+main.BackgroundTransparency = 0.1
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.Parent = gui
+
+local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 10); corner.Parent = main
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -40, 0, 30)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "gorilla | Move"
+title.TextColor3 = Color3.fromRGB(255, 210, 0)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = main
+
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Size = UDim2.new(0, 26, 0, 26)
+minimizeBtn.Position = UDim2.new(1, -32, 0, 2)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+minimizeBtn.BorderSizePixel = 0
+minimizeBtn.Text = "-"
+minimizeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 16
+minimizeBtn.Parent = main
+local mc = Instance.new("UICorner"); mc.CornerRadius = UDim.new(0, 6); mc.Parent = minimizeBtn
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, 0, 1, -32)
+content.Position = UDim2.new(0, 0, 0, 32)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local function makeButton(text, y, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 42)
+    btn.Position = UDim2.new(0, 10, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(55, 55, 60)
+    btn.BorderSizePixel = 0
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 16
+    btn.Parent = content
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = btn
+    return btn
+end
+
+local noclipBtn = makeButton("Noclip: OFF", 4, function() end)
+local flyBtn = makeButton("Fly: OFF", 52, function() end)
+
+noclipBtn.MouseButton1Click:Connect(function()
+    setNoclip(not noclipEnabled)
+    noclipBtn.Text = noclipEnabled and "Noclip: ON" or "Noclip: OFF"
+    noclipBtn.BackgroundColor3 = noclipEnabled and Color3.fromRGB(0, 170, 100) or Color3.fromRGB(55, 55, 60)
+end)
+
+flyBtn.MouseButton1Click:Connect(function()
+    setFly(not flyEnabled)
+    flyBtn.Text = flyEnabled and "Fly: ON" or "Fly: OFF"
+    flyBtn.BackgroundColor3 = flyEnabled and Color3.fromRGB(0, 170, 100) or Color3.fromRGB(55, 55, 60)
+end)
+
+-- hint
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(1, -20, 0, 40)
+hint.Position = UDim2.new(0, 10, 0, 100)
+hint.BackgroundTransparency = 1
+hint.Text = "WASD — полёт | Space/Shift — вверх/вниз"
+hint.TextColor3 = Color3.fromRGB(180, 180, 180)
+hint.Font = Enum.Font.Gotham
+hint.TextSize = 11
+hint.TextWrapped = true
+hint.Parent = content
+
+-- ====================== BOTTOM SPEED BAR ======================
+local bottom = Instance.new("Frame")
+bottom.Size = UDim2.new(0, 300, 0, 54)
+bottom.Position = UDim2.new(0.5, -150, 1, -70)
+bottom.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
+bottom.BackgroundTransparency = 0.2
+bottom.BorderSizePixel = 0
+bottom.Parent = gui
+local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 10); bc.Parent = bottom
+
+local bottomLabel = Instance.new("TextLabel")
+bottomLabel.Size = UDim2.new(1, -20, 0, 18)
+bottomLabel.Position = UDim2.new(0, 10, 0, 4)
+bottomLabel.BackgroundTransparency = 1
+bottomLabel.Text = "Speed: 80"
+bottomLabel.TextColor3 = Color3.fromRGB(255, 210, 0)
+bottomLabel.Font = Enum.Font.GothamBold
+bottomLabel.TextSize = 13
+bottomLabel.TextXAlignment = Enum.TextXAlignment.Left
+bottomLabel.Parent = bottom
+
+local sliderBg = Instance.new("Frame")
+sliderBg.Size = UDim2.new(1, -20, 0, 10)
+sliderBg.Position = UDim2.new(0, 10, 0, 30)
+sliderBg.BackgroundColor3 = Color3.fromRGB(50, 50, 55)
+sliderBg.BorderSizePixel = 0
+sliderBg.Parent = bottom
+local sbc = Instance.new("UICorner"); sbc.CornerRadius = UDim.new(0, 5); sbc.Parent = sliderBg
+
+local sliderFill = Instance.new("Frame")
+sliderFill.Size = UDim2.new(0, 50, 1, 0)
+sliderFill.BackgroundColor3 = Color3.fromRGB(0, 170, 100)
+sliderFill.BorderSizePixel = 0
+sliderFill.Parent = sliderBg
+local sfc = Instance.new("UICorner"); sfc.CornerRadius = UDim.new(0, 5); sfc.Parent = sliderFill
+
+local knob = Instance.new("Frame")
+knob.Size = UDim2.new(0, 18, 0, 18)
+knob.Position = UDim2.new(0, 50, 0.5, -9)
+knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+knob.BorderSizePixel = 0
+knob.Parent = sliderBg
+local kc = Instance.new("UICorner"); kc.CornerRadius = UDim.new(1, 0); kc.Parent = knob
+
+local dragging = false
+
+local function setSpeedFromPos(x)
+    local absX = sliderBg.AbsolutePosition.X
+    local absW = sliderBg.AbsoluteSize.X
+    local rel = math.clamp((x - absX) / absW, 0, 1)
+    local val = math.floor(CFG.MinSpeed + (CFG.MaxSpeed - CFG.MinSpeed) * rel)
+    flySpeed = val
+    bottomLabel.Text = string.format("Speed: %d", val)
+    sliderFill.Size = UDim2.new(rel, 0, 1, 0)
+    knob.Position = UDim2.new(rel, -9, 0.5, -9)
+end
+
+sliderBg.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        setSpeedFromPos(input.Position.X)
+    end
+end)
+sliderBg.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        setSpeedFromPos(input.Position.X)
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- ====================== MINIMIZE ======================
+local minimized = false
+local miniBtn = Instance.new("TextButton")
+miniBtn.Size = UDim2.new(0, 46, 0, 46)
+miniBtn.Position = UDim2.new(0, 20, 0.5, -23)
+miniBtn.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
+miniBtn.BackgroundTransparency = 0.1
+miniBtn.BorderSizePixel = 0
+miniBtn.Text = "G"
+miniBtn.TextColor3 = Color3.fromRGB(255, 210, 0)
+miniBtn.Font = Enum.Font.GothamBold
+miniBtn.TextSize = 20
+miniBtn.Visible = false
+miniBtn.Parent = gui
+local minic = Instance.new("UICorner"); minic.CornerRadius = UDim.new(0, 10); minic.Parent = miniBtn
+
+minimizeBtn.MouseButton1Click:Connect(function()
+    minimized = true
+    main.Visible = false
+    miniBtn.Visible = true
+end)
+
+miniBtn.MouseButton1Click:Connect(function()
+    minimized = false
+    main.Visible = true
+    miniBtn.Visible = false
+end)
+
+-- init display
+bottomLabel.Text = string.format("Speed: %d", flySpeed)
+sliderFill.Size = UDim2.new(0.04, 0, 1, 0)
+knob.Position = UDim2.new(0.04, -9, 0.5, -9)
+
+print("[gorilla] Fly + Noclip GUI loaded. Absolute gorilla.")
+]])()
